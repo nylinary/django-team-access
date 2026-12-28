@@ -1,10 +1,17 @@
 from django.contrib import admin
-from django.contrib.admin.models import CHANGE
+from django.contrib.admin.models import CHANGE, LogEntry
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.http import JsonResponse
 
 from accounts.models import User
 from teams.audit import VIEW, LoggedAdminMixin, write_log
+
+ACCESS_FIELDS = ("is_staff", "is_superuser", "groups", "user_permissions")
+
+
+def can_edit(user, account):
+    """Staff edit only customers. Otherwise `change_user` is enough to become a superuser."""
+    return user.is_superuser or account is None or not (account.is_staff or account.is_superuser)
 
 
 @admin.register(User)
@@ -17,7 +24,7 @@ class UserAdmin(LoggedAdminMixin, BaseUserAdmin):
     readonly_fields = ("is_blocked", "last_login", "created_at")
     fieldsets = (
         (None, {"fields": ("email", "password", "name", "is_active", "is_blocked")}),
-        ("Permissions", {"fields": ("is_staff", "is_superuser", "groups", "user_permissions")}),
+        ("Permissions", {"fields": ACCESS_FIELDS}),
         ("Important dates", {"fields": ("last_login", "created_at")}),
     )
     add_fieldsets = (
@@ -27,6 +34,27 @@ class UserAdmin(LoggedAdminMixin, BaseUserAdmin):
         ),
     )
     actions = ("block_customers", "unblock_customers", "export_customers")
+
+    def get_fieldsets(self, request, obj=None):
+        hidden = set()
+        if obj and not self.has_change_permission(request, obj):
+            hidden.add("password")  # its "Reset password" button would only lead to a 403
+        return [
+            (title, {**options, "fields": [name for name in options["fields"] if name not in hidden]})
+            for title, options in super().get_fieldsets(request, obj)
+        ]
+
+    def get_readonly_fields(self, request, obj=None):
+        fields = super().get_readonly_fields(request, obj)
+        return fields if request.user.is_superuser else (*fields, *ACCESS_FIELDS)
+
+    def has_change_permission(self, request, obj=None):
+        return super().has_change_permission(request, obj) and can_edit(request.user, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        allowed = super().has_delete_permission(request, obj) and can_edit(request.user, obj)
+        # Django deletes log entries together with their author, so the author has to stay.
+        return allowed and not (obj and LogEntry.objects.filter(user=obj).exists())
 
     def has_block_permission(self, request):
         return request.user.has_perm("accounts.block_user")

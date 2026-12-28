@@ -185,3 +185,20 @@ def test_a_team_cannot_be_deleted_even_by_a_superuser(client, team, root):
 
     assert client.post(f"{TEAMS}{team.pk}/delete/", {"post": "yes"}).status_code == 403
     assert Team.objects.exists()
+
+
+def test_only_superusers_change_groups(client, team, root):
+    group = Group.objects.create(name="Group editors")
+    group.permissions.set(Permission.objects.filter(content_type__model="group"))
+    team.groups.add(group)
+    member = make_staff("member", team)
+    member.groups.add(group)
+    page = f"/admin/auth/group/{group.pk}/"
+
+    client.force_login(member)
+    assert client.get(f"{page}change/").status_code == 200
+    urls = (f"{page}change/", f"{page}delete/", "/admin/auth/group/add/")
+    assert [client.post(url, {"name": "Mine"}).status_code for url in urls] == [403, 403, 403]
+
+    client.force_login(root)
+    assert client.post(f"{page}change/", {"name": "Renamed"}).status_code == 302

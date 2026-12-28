@@ -15,7 +15,15 @@ admin.site.unregister(Group)
 
 @admin.register(Group)
 class GroupAdmin(LoggedAdminMixin, BaseGroupAdmin):
-    pass
+    """Only superusers change groups. Otherwise `change_group` is enough to give yourself any right."""
+
+    def has_add_permission(self, request):
+        return request.user.is_superuser
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    has_delete_permission = has_change_permission
 
 
 class MembershipForm(forms.ModelForm):
