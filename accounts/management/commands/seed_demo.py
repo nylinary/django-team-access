@@ -4,6 +4,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 
 from accounts.models import User
+from teams.models import Team
 
 PASSWORD = "demo"
 
@@ -22,6 +23,13 @@ STAFF = {
     "newcomer@example.com": [],
     "inactive@example.com": ["Support"],
     "direct@example.com": ["Support"],  # also gets a permission bypassing groups
+}
+
+# Teams have no members yet. "assign_teams demo/teams.csv --apply" puts the staff into them.
+TEAMS = {
+    "Support": ["Support"],
+    "Senior support": ["Support", "Data export"],
+    "Profile editors": ["Profile editors"],
 }
 
 CUSTOMERS = [f"customer{number}@example.com" for number in range(1, 21)]
@@ -45,6 +53,10 @@ class Command(BaseCommand):
             user = self._get_or_create_user(email, is_staff=True, is_active=not email.startswith("inactive"))
             user.groups.set([groups[name] for name in group_names])
         User.objects.get(email="direct@example.com").user_permissions.set([permissions["export_user"]])
+
+        for team_name, group_names in TEAMS.items():
+            team, _ = Team.objects.get_or_create(name=team_name)
+            team.groups.set([groups[name] for name in group_names])
 
         customers = [self._get_or_create_user(email) for email in CUSTOMERS]
         support = User.objects.get(email="support1@example.com")
