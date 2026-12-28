@@ -5,6 +5,7 @@ from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.http import JsonResponse
 
 from accounts.models import User
+from teams.admin import MembershipEventInline
 from teams.audit import VIEW, LoggedAdminMixin, write_log
 
 ACCESS_FIELDS = ("is_staff", "is_superuser", "groups", "user_permissions")
@@ -35,6 +36,9 @@ class UserAdmin(LoggedAdminMixin, BaseUserAdmin):
         ),
     )
     actions = ("block_customers", "unblock_customers", "export_customers")
+
+    def get_inlines(self, request, obj):
+        return [MembershipEventInline] if obj and obj.is_staff else []
 
     def get_list_filter(self, request):
         return (*self.list_filter, "membership__team" if settings.TEAM_PERMISSIONS else "groups")

@@ -117,10 +117,20 @@ def test_groups_are_assigned_directly_only_before_the_switch(client, settings, t
     client.force_login(User.objects.create_superuser("root@example.com", "secret"))
 
     page = client.get(card(staff)).content.decode()
-    client.post(card(staff), {"email": staff.email, "is_staff": "on", "groups": [group.pk]})
+    history = {"membership_events-TOTAL_FORMS": 0, "membership_events-INITIAL_FORMS": 0}
+    client.post(card(staff), {"email": staff.email, "is_staff": "on", "groups": [group.pk], **history})
 
     assert ('name="groups"' in page) is not team_permissions
     assert staff.groups.contains(group) is not team_permissions
+
+
+def test_superuser_turns_a_customer_into_a_staff_user(client, customer):
+    client.force_login(User.objects.create_superuser("root@example.com", "secret"))
+
+    client.post(card(customer), {"email": customer.email, "is_active": "on", "is_staff": "on"})
+
+    customer.refresh_from_db()
+    assert customer.is_staff
 
 
 def test_author_of_log_entries_cannot_be_deleted(client, customer):

@@ -7,7 +7,7 @@ from django.shortcuts import redirect
 
 from accounts.models import User
 from teams.audit import LoggedAdminMixin
-from teams.models import Membership, Team
+from teams.models import Membership, MembershipEvent, Team
 from teams.services import add_member, can_manage_team, get_led_team_id, remove_member
 
 admin.site.unregister(Group)
@@ -82,6 +82,35 @@ class MembershipInline(admin.TabularInline):
 
     def has_change_permission(self, request, obj=None):
         return request.user.is_superuser
+
+
+class MembershipEventInline(admin.TabularInline):
+    """The team history on the profile of a staff user. Whoever opens the profile sees it, nobody edits it."""
+
+    model = MembershipEvent
+    fk_name = "user"
+    fields = readonly_fields = ("created_at", "action", "team_then", "actor")
+    verbose_name_plural = "team history"
+
+    class Media:
+        css = {"all": ["teams/members.css"]}
+
+    @admin.display(description="team")
+    def team_then(self, event):
+        """The name at that moment. If the team was renamed later, the current name helps to find it."""
+        renamed = event.team.name != event.team_name
+        return f"{event.team_name} (now {event.team.name})" if renamed else event.team_name
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("user", "team", "actor")
+
+    def has_view_permission(self, request, obj=None):
+        return True
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    has_change_permission = has_delete_permission = has_add_permission
 
 
 @admin.register(Team)

@@ -1,4 +1,5 @@
-/* Django prints "<email> in <team>" above every row. The page already says both, so hide it. */
+/* Django prints the name of the record above every row, for example "<email> in <team>".
+   The columns already say the same, so hide it. */
 .inline-group .tabular td.original p {
     display: none;
 }

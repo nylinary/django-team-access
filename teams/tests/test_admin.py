@@ -1,5 +1,10 @@
+import re
+
 import pytest
 from django.contrib.auth.models import Group, Permission
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+from django.utils.html import strip_tags
 
 from accounts.models import User
 from teams.models import Membership, MembershipEvent, Team
@@ -222,3 +227,76 @@ def test_only_superusers_change_groups(client, team, root):
 
     client.force_login(root)
     assert client.post(f"{page}change/", {"name": "Renamed"}).status_code == 302
+
+
+def test_profile_of_a_staff_user_shows_their_team_history(client, team, lead):
+    group = Group.objects.create(name="Support group")
+    group.permissions.set(Permission.objects.filter(codename="view_user"))
+    team.groups.add(group)
+    anna, customer = make_staff("anna"), User.objects.create_user("customer@example.com", "secret")
+    client.force_login(lead)
+
+    save_team(client, team, add=[anna])
+    Team.objects.filter(pk=team.pk).update(name="Customer care")
+    save_team(client, team, remove=[Membership.objects.get(user=anna)])
+
+    page = client.get(f"/admin/accounts/user/{anna.pk}/change/").content.decode()
+    removed, added = [
+        " ".join(strip_tags(row).split()) for row in re.findall(r'<tr class="form-row.*?</tr>', page, re.S)
+    ]
+    assert removed.endswith("Removed Customer care lead@example.com")
+    assert added.endswith("Added Support (now Customer care) lead@example.com")
+
+    page = client.get(f"/admin/accounts/user/{customer.pk}/change/")
+    assert page.status_code == 200
+    assert "Team history" not in page.content.decode()
+
+
+def test_team_history_cannot_be_edited(client, team, root):
+    anna = make_staff("anna")
+    client.force_login(root)
+    save_team(client, team, add=[anna], name="Support", is_active="on")
+    before = MembershipEvent.objects.values().get()
+
+    response = client.post(
+        f"/admin/accounts/user/{anna.pk}/change/",
+        {
+            "email": anna.email,
+            "name": "Anna",
+            "is_staff": "on",
+            "membership_events-TOTAL_FORMS": 2,
+            "membership_events-INITIAL_FORMS": 1,
+            "membership_events-0-id": before["id"],
+            "membership_events-0-action": "removed",
+            "membership_events-0-DELETE": "on",
+            "membership_events-1-team": team.pk,
+            "membership_events-1-team_name": "Forged",
+            "membership_events-1-action": "added",
+        },
+    )
+
+    anna.refresh_from_db()
+    assert (response.status_code, anna.name) == (302, "Anna")
+    assert MembershipEvent.objects.values().get() == before
+
+
+def test_team_history_does_not_make_a_query_per_row(client, team, root):
+    anna = make_staff("anna")
+    client.force_login(root)
+
+    def count_queries():
+        with CaptureQueriesContext(connection) as queries:
+            client.get(f"/admin/accounts/user/{anna.pk}/change/")
+        return len(queries)
+
+    def move():
+        save_team(client, team, add=[anna], name="Support", is_active="on")
+        save_team(client, team, remove=[Membership.objects.get(user=anna)], name="Support", is_active="on")
+
+    move()
+    few = count_queries()
+    move()
+    move()
+
+    assert MembershipEvent.objects.count() == 6
+    assert count_queries() == few
