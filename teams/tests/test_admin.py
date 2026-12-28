@@ -1,0 +1,165 @@
+import pytest
+from django.contrib.auth.models import Group, Permission
+
+from accounts.models import User
+from teams.models import Membership, MembershipEvent, Team
+
+pytestmark = pytest.mark.django_db
+
+TEAMS = "/admin/teams/team/"
+
+
+def make_staff(name, team=None, is_lead=False):
+    user = User.objects.create_user(f"{name}@example.com", "secret", is_staff=True)
+    if team:
+        Membership.objects.create(user=user, team=team, is_lead=is_lead)
+    return user
+
+
+def save_team(client, team, add=(), remove=(), **fields):
+    """Submit the team page the way the browser does it."""
+    data = {"memberships-TOTAL_FORMS": len(add) + len(remove), "memberships-INITIAL_FORMS": len(remove)}
+    for index, membership in enumerate(remove):
+        data |= {f"memberships-{index}-id": membership.pk, f"memberships-{index}-DELETE": "on"}
+    for index, user in enumerate(add, start=len(remove)):
+        data[f"memberships-{index}-user"] = user.pk
+    return client.post(f"{TEAMS}{team.pk}/change/", data | fields)
+
+
+@pytest.fixture
+def team():
+    return Team.objects.create(name="Support")
+
+
+@pytest.fixture
+def lead(team):
+    return make_staff("lead", team, is_lead=True)
+
+
+@pytest.fixture
+def root():
+    return User.objects.create_superuser("root@example.com", "secret")
+
+
+def test_superuser_creates_a_team_with_a_group_and_a_lead(client, root):
+    group = Group.objects.create(name="Support group")
+    anna = make_staff("anna")
+    client.force_login(root)
+
+    client.post(
+        f"{TEAMS}add/",
+        {
+            "name": "Support",
+            "description": "First line",
+            "is_active": "on",
+            "groups": [group.pk],
+            "memberships-TOTAL_FORMS": 1,
+            "memberships-INITIAL_FORMS": 0,
+            "memberships-0-user": anna.pk,
+            "memberships-0-is_lead": "on",
+        },
+    )
+
+    team = Team.objects.get()
+    assert (team.name, team.description, list(team.groups.all())) == ("Support", "First line", [group])
+    assert (anna.membership.team, anna.membership.is_lead) == (team, True)
+    event = MembershipEvent.objects.get()
+    assert (event.user, event.team_name, event.action, event.actor) == (anna, "Support", "added", root)
+
+
+def test_superuser_sets_the_lead_mark_but_cannot_swap_the_person(client, team, root):
+    anna, boris = make_staff("anna", team), make_staff("boris")
+    client.force_login(root)
+
+    save_team(
+        client,
+        team,
+        name="Support",
+        is_active="on",
+        **{
+            "memberships-TOTAL_FORMS": 1,
+            "memberships-INITIAL_FORMS": 1,
+            "memberships-0-id": anna.membership.pk,
+            "memberships-0-user": boris.pk,
+            "memberships-0-is_lead": "on",
+        },
+    )
+
+    membership = Membership.objects.get()
+    assert (membership.user, membership.is_lead) == (anna, True)
+    assert not MembershipEvent.objects.exists()
+
+
+def test_lead_adds_and_removes_a_member(client, team, lead):
+    anna = make_staff("anna")
+    client.force_login(lead)
+
+    save_team(client, team, add=[anna])
+    assert Membership.objects.get(user=anna).team == team
+    save_team(client, team, remove=[Membership.objects.get(user=anna)])
+    assert not Membership.objects.filter(user=anna).exists()
+
+    events = MembershipEvent.objects.filter(user=anna, team=team, actor=lead)
+    assert list(events.values_list("action", flat=True)) == ["removed", "added"]
+
+
+def test_lead_adds_only_staff_users_without_a_team(client, team, lead):
+    customer = User.objects.create_user("customer@example.com", "secret")
+    busy = make_staff("busy", Team.objects.create(name="Billing"))
+    client.force_login(lead)
+
+    save_team(client, team, add=[customer])
+    save_team(client, team, add=[busy])
+
+    assert list(team.memberships.values_list("user", flat=True)) == [lead.pk]
+
+
+def test_lead_cannot_remove_leads(client, team, lead):
+    second = make_staff("second", team, is_lead=True)
+    client.force_login(lead)
+
+    save_team(client, team, remove=[second.membership])
+    save_team(client, team, remove=[lead.membership])
+
+    assert team.memberships.count() == 2
+
+
+def test_lead_changes_nothing_but_members(client, team, lead):
+    group = Group.objects.create(name="Data export")
+    anna = make_staff("anna")
+    client.force_login(lead)
+
+    save_team(client, team, add=[anna], name="Mine", groups=[group.pk], **{"memberships-0-is_lead": "on"})
+
+    team.refresh_from_db()
+    assert (team.name, team.is_active, team.groups.count()) == ("Support", True, 0)
+    assert not Membership.objects.get(user=anna).is_lead
+
+
+def test_lead_opens_only_their_own_active_team(client, team, lead):
+    other = Team.objects.create(name="Billing")
+    client.force_login(lead)
+
+    assert client.get(TEAMS).url == f"{TEAMS}{team.pk}/change/"
+    assert client.get(f"{TEAMS}{team.pk}/change/").status_code == 200
+    assert client.get(f"{TEAMS}{other.pk}/change/").status_code == 403
+    assert client.get(f"{TEAMS}add/").status_code == 403
+
+    Team.objects.filter(pk=team.pk).update(is_active=False)
+    assert client.get(f"{TEAMS}{team.pk}/change/").status_code == 403
+
+
+def test_team_permissions_do_not_make_a_member_a_lead(client, team):
+    member = make_staff("member", team)
+    member.user_permissions.set(Permission.objects.filter(content_type__app_label="teams"))
+    client.force_login(member)
+
+    assert client.get(TEAMS).status_code == 403
+    assert client.get(f"{TEAMS}{team.pk}/change/").status_code == 403
+
+
+def test_a_team_cannot_be_deleted_even_by_a_superuser(client, team, root):
+    client.force_login(root)
+
+    assert client.post(f"{TEAMS}{team.pk}/delete/", {"post": "yes"}).status_code == 403
+    assert Team.objects.exists()
