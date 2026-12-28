@@ -26,3 +26,10 @@ class User(AbstractBaseUser, PermissionsMixin):
     created_at = models.DateTimeField(auto_now_add=True)
 
     objects = UserManager()
+
+    class Meta:
+        permissions = [
+            ("block_user", "Can block customer"),
+            ("unblock_user", "Can unblock customer"),
+            ("export_user", "Can export customer data"),
+        ]
