@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib import admin
 from django.contrib.admin.models import CHANGE, LogEntry
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
@@ -17,7 +18,7 @@ def can_edit(user, account):
 @admin.register(User)
 class UserAdmin(LoggedAdminMixin, BaseUserAdmin):
     list_display = ("email", "name", "is_staff", "is_active", "is_blocked")
-    list_filter = ("is_staff", "is_superuser", "is_active", "is_blocked", "groups")
+    list_filter = ("is_staff", "is_superuser", "is_active", "is_blocked")
     search_fields = ("email", "name")
     ordering = ("email",)
     # is_blocked changes only through the protected actions below.
@@ -35,8 +36,11 @@ class UserAdmin(LoggedAdminMixin, BaseUserAdmin):
     )
     actions = ("block_customers", "unblock_customers", "export_customers")
 
+    def get_list_filter(self, request):
+        return (*self.list_filter, "membership__team" if settings.TEAM_PERMISSIONS else "groups")
+
     def get_fieldsets(self, request, obj=None):
-        hidden = set()
+        hidden = {"groups", "user_permissions"} if settings.TEAM_PERMISSIONS else set()
         if obj and not self.has_change_permission(request, obj):
             hidden.add("password")  # its "Reset password" button would only lead to a 403
         return [

@@ -119,6 +119,25 @@ def test_lead_adds_and_removes_a_member(client, team, lead):
     assert list(events.values_list("action", flat=True)) == ["removed", "added"]
 
 
+def test_member_has_access_only_while_in_the_team(client, team, lead):
+    group = Group.objects.create(name="Support group")
+    group.permissions.set(Permission.objects.filter(codename="view_user"))
+    team.groups.add(group)
+    anna = make_staff("anna")
+
+    def open_users():
+        client.force_login(anna)
+        return client.get("/admin/accounts/user/").status_code
+
+    assert open_users() == 403
+    client.force_login(lead)
+    save_team(client, team, add=[anna])
+    assert open_users() == 200
+    client.force_login(lead)
+    save_team(client, team, remove=[Membership.objects.get(user=anna)])
+    assert open_users() == 403
+
+
 def test_lead_adds_only_staff_users_without_a_team(client, team, lead):
     customer = User.objects.create_user("customer@example.com", "secret")
     busy = make_staff("busy", Team.objects.create(name="Billing"))
@@ -172,9 +191,10 @@ def test_lead_opens_only_their_own_active_team(client, team, lead):
 
 
 def test_team_permissions_do_not_make_a_member_a_lead(client, team):
-    member = make_staff("member", team)
-    member.user_permissions.set(Permission.objects.filter(content_type__app_label="teams"))
-    client.force_login(member)
+    group = Group.objects.create(name="Everything about teams")
+    group.permissions.set(Permission.objects.filter(content_type__app_label="teams"))
+    team.groups.add(group)
+    client.force_login(make_staff("member", team))
 
     assert client.get(TEAMS).status_code == 403
     assert client.get(f"{TEAMS}{team.pk}/change/").status_code == 403

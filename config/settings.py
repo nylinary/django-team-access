@@ -101,3 +101,8 @@ STATIC_URL = "static/"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 AUTH_USER_MODEL = "accounts.User"
+
+# Off: permissions come from the groups assigned to each user, as before. On: only from the user's team.
+TEAM_PERMISSIONS = env.bool("TEAM_PERMISSIONS", default=False)
+
+AUTHENTICATION_BACKENDS = ["teams.backends.TeamBackend"]

@@ -39,11 +39,13 @@ def block(client, users):
 
 
 def test_history_keeps_the_team_after_a_move_and_a_rename(client, staff, customers):
+    billing = Team.objects.create(name="Billing")
+    billing.groups.set(staff.groups.all())
     card = f"{LIST}{customers[0].pk}"
     LogEntry.objects.log_actions(staff.pk, customers[:1], CHANGE, "Before the rollout.")
     block(client, customers[:1])
     Team.objects.filter(name="Support").update(name="Customer care")
-    Membership.objects.filter(user=staff).update(team=Team.objects.create(name="Billing"))
+    Membership.objects.filter(user=staff).update(team=billing)
     client.post(f"{card}/change/", {"email": customers[0].email, "name": "New name", "is_active": "on"})
 
     page = client.get(f"{card}/history/").content.decode()

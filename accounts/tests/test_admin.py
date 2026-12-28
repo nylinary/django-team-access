@@ -3,6 +3,7 @@ from django.contrib.admin.models import CHANGE, LogEntry
 from django.contrib.auth.models import Group, Permission
 
 from accounts.models import User
+from teams.models import Membership, Team
 
 pytestmark = pytest.mark.django_db
 
@@ -10,10 +11,14 @@ USERS_URL = "/admin/accounts/user/"
 
 
 def make_staff(*codenames, email="staff@example.com"):
+    """Has the same permissions before the switch (own group) and after it (group of the team)."""
     group = Group.objects.create(name=f"Group of {email}")
     group.permissions.set(Permission.objects.filter(codename__in=codenames))
+    team = Team.objects.create(name=f"Team of {email}")
+    team.groups.add(group)
     staff = User.objects.create_user(email, "secret", is_staff=True)
     staff.groups.add(group)
+    Membership.objects.create(user=staff, team=team)
     return staff
 
 
@@ -72,7 +77,9 @@ def test_export_returns_customer_data_and_is_logged(client, customer):
     assert LogEntry.objects.get().change_message == "Exported customer data."
 
 
-def test_editor_changes_a_customer_but_not_their_access(client, customer):
+@pytest.mark.parametrize("team_permissions", [False, True])
+def test_editor_changes_a_customer_but_not_their_access(client, customer, settings, team_permissions):
+    settings.TEAM_PERMISSIONS = team_permissions
     editor = make_staff("view_user", "change_user")
     client.force_login(editor)
 
@@ -99,6 +106,19 @@ def test_editor_cannot_change_staff_or_superusers(client):
         page = client.get(card(account))
         assert page.status_code == 200
         assert "Reset password" not in page.content.decode()
+
+
+@pytest.mark.parametrize("team_permissions", [False, True])
+def test_groups_are_assigned_directly_only_before_the_switch(client, settings, team_permissions):
+    settings.TEAM_PERMISSIONS = team_permissions
+    staff, group = make_staff(), Group.objects.create(name="Data export")
+    client.force_login(User.objects.create_superuser("root@example.com", "secret"))
+
+    page = client.get(card(staff)).content.decode()
+    client.post(card(staff), {"email": staff.email, "is_staff": "on", "groups": [group.pk]})
+
+    assert ('name="groups"' in page) is not team_permissions
+    assert staff.groups.contains(group) is not team_permissions
 
 
 def test_author_of_log_entries_cannot_be_deleted(client, customer):
