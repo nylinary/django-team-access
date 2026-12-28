@@ -5,7 +5,8 @@ from accounts.models import User
 
 
 @pytest.mark.django_db
-def test_seed_demo_can_run_twice():
+def test_seed_demo_can_run_twice(settings):
+    settings.TEAM_PERMISSIONS = False  # the demo data is the system before teams
     call_command("seed_demo")
     call_command("seed_demo")
 

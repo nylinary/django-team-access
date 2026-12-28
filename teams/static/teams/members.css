@@ -1,0 +1,9 @@
+/* Django prints the name of the record above every row, for example "<email> in <team>".
+   The columns already say the same, so hide it. */
+.inline-group .tabular td.original p {
+    display: none;
+}
+
+.inline-group .tabular tr.has_original td {
+    padding-top: 8px;
+}

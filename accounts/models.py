@@ -28,6 +28,10 @@ class User(AbstractBaseUser, PermissionsMixin):
     objects = UserManager()
 
     class Meta:
+        indexes = [
+            # Finds a few hundred staff users among tens of millions of customers.
+            models.Index(fields=["email"], name="accounts_staff_email", condition=models.Q(is_staff=True)),
+        ]
         permissions = [
             ("block_user", "Can block customer"),
             ("unblock_user", "Can unblock customer"),
