@@ -1,0 +1,8 @@
+/* Django prints "<email> in <team>" above every row. The page already says both, so hide it. */
+.inline-group .tabular td.original p {
+    display: none;
+}
+
+.inline-group .tabular tr.has_original td {
+    padding-top: 8px;
+}

@@ -48,6 +48,9 @@ class MembershipInline(admin.TabularInline):
     verbose_name = "member"
     verbose_name_plural = "members"
 
+    class Media:
+        css = {"all": ["teams/members.css"]}
+
     def get_queryset(self, request):
         return super().get_queryset(request).select_related("user", "team")
 
