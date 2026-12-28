@@ -90,6 +90,14 @@ def test_superuser_sets_the_lead_mark_but_cannot_swap_the_person(client, team, r
     assert not MembershipEvent.objects.exists()
 
 
+def test_lead_signs_in_on_the_login_page(client, team, lead):
+    assert client.get("/admin/login/").status_code == 200
+
+    client.post("/admin/login/", {"username": lead.email, "password": "secret"})
+
+    assert client.get(f"{TEAMS}{team.pk}/change/").status_code == 200
+
+
 def test_lead_adds_and_removes_a_member(client, team, lead):
     anna = make_staff("anna")
     client.force_login(lead)

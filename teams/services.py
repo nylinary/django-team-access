@@ -29,6 +29,8 @@ def write_event(membership, action, actor):
 
 def get_led_team_id(user):
     """The active team this user leads. Cached on the user for one request, as Django caches permissions."""
+    if user.is_anonymous:  # the login page checks permissions before anyone signs in
+        return None
     if not hasattr(user, "_led_team_id"):
         led = Membership.objects.filter(user=user, is_lead=True, team__is_active=True)
         user._led_team_id = led.values_list("team_id", flat=True).first()
