@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.contrib.admin.models import LogEntry
 from django.contrib.auth.models import Group
 from django.db import models
 
@@ -62,3 +63,18 @@ class MembershipEvent(models.Model):
 
     def __str__(self):
         return f"{self.user}: {self.action} ({self.team_name})"
+
+
+class LogEntryTeam(models.Model):
+    """The team of the author of an admin log entry, as it was at the moment of the action."""
+
+    log_entry = models.OneToOneField(
+        LogEntry, on_delete=models.PROTECT, primary_key=True, related_name="team_label"
+    )
+    team = models.ForeignKey(Team, on_delete=models.PROTECT, null=True, related_name="+")
+    team_name = models.CharField(
+        max_length=150, blank=True, help_text="Team name at the moment this record was created."
+    )
+
+    def __str__(self):
+        return self.team_name

@@ -1,14 +1,14 @@
 from django.contrib import admin
-from django.contrib.admin.models import CHANGE, LogEntry
+from django.contrib.admin.models import CHANGE
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
-from django.db import transaction
 from django.http import JsonResponse
 
 from accounts.models import User
+from teams.audit import VIEW, LoggedAdminMixin, write_log
 
 
 @admin.register(User)
-class UserAdmin(BaseUserAdmin):
+class UserAdmin(LoggedAdminMixin, BaseUserAdmin):
     list_display = ("email", "name", "is_staff", "is_active", "is_blocked")
     list_filter = ("is_staff", "is_superuser", "is_active", "is_blocked", "groups")
     search_fields = ("email", "name")
@@ -48,15 +48,14 @@ class UserAdmin(BaseUserAdmin):
     @admin.action(description="Export data of selected customers", permissions=["export"])
     def export_customers(self, request, queryset):
         customers = list(queryset.filter(is_staff=False))
-        LogEntry.objects.log_actions(request.user.pk, customers, CHANGE, "Exported customer data.")
+        write_log(request.user, customers, VIEW, "Exported customer data.")
         fields = ("id", "email", "name", "is_active", "is_blocked", "created_at")
         data = [{field: getattr(customer, field) for field in fields} for customer in customers]
         return JsonResponse(
             data, safe=False, headers={"Content-Disposition": 'attachment; filename="customers.json"'}
         )
 
-    @transaction.atomic
     def _set_blocked(self, request, queryset, blocked, message):
         customers = list(queryset.filter(is_staff=False))
         User.objects.filter(pk__in=[customer.pk for customer in customers]).update(is_blocked=blocked)
-        LogEntry.objects.log_actions(request.user.pk, customers, CHANGE, message)
+        write_log(request.user, customers, CHANGE, message)
