@@ -48,14 +48,16 @@ def test_staff_with_permission_blocks_customer(client, customer):
     assert entry.change_message == "Blocked customer."
 
 
-def test_staff_without_permission_cannot_block(client, customer):
+def test_staff_without_permission_cannot_block(client, customer, caplog):
     client.force_login(make_staff("view_user"))
 
-    run_action(client, "block_customers", customer)
+    assert run_action(client, "block_customers", customer).status_code == 403
 
     customer.refresh_from_db()
     assert not customer.is_blocked
     assert not LogEntry.objects.exists()
+    assert "Access denied: staff@example.com [Team of staff@example.com] POST" in caplog.text
+    assert "action 'block_customers'" in caplog.text
 
 
 def test_block_skips_staff(client):

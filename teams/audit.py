@@ -2,6 +2,7 @@
 
 from django.contrib.admin.models import ADDITION, CHANGE, DELETION, LogEntry
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 
 from teams.models import LogEntryTeam, Team
@@ -29,8 +30,12 @@ def write_list_view(user, model):
     save_team(user, [entry])
 
 
+def get_team(user):
+    return Team.objects.filter(memberships__user=user).first()
+
+
 def save_team(user, entries):
-    team = Team.objects.filter(memberships__user=user).first()
+    team = get_team(user)
     LogEntryTeam.objects.bulk_create(
         LogEntryTeam(log_entry=entry, team=team, team_name=team.name if team else "") for entry in entries
     )
@@ -57,10 +62,17 @@ class LoggedAdminMixin:
 
     @transaction.atomic  # a bulk action is saved together with its log entries
     def changelist_view(self, request, extra_context=None):
+        self.refuse_forbidden_action(request)
         response = super().changelist_view(request, extra_context)
         if is_page(request, response):
             write_list_view(request.user, self.model)
         return response
+
+    def refuse_forbidden_action(self, request):
+        """Django ignores an action without permission silently. Refuse it openly, so that it is logged."""
+        for action in request.POST.getlist("action"):
+            if action and action not in self.get_actions(request):
+                raise PermissionDenied(f"action {action!r}")
 
     def change_view(self, request, object_id, form_url="", extra_context=None):
         response = super().change_view(request, object_id, form_url, extra_context)
