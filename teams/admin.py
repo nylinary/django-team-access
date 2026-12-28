@@ -72,7 +72,8 @@ class MembershipInline(admin.TabularInline):
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         if db_field.name == "user":
-            kwargs["queryset"] = User.objects.filter(is_staff=True, membership=None).order_by("email")
+            free = User.objects.filter(is_staff=True, is_active=True, membership=None)
+            kwargs["queryset"] = free.order_by("email")
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
     def has_view_permission(self, request, obj=None):

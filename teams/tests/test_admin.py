@@ -143,13 +143,14 @@ def test_member_has_access_only_while_in_the_team(client, team, lead):
     assert open_users() == 403
 
 
-def test_lead_adds_only_staff_users_without_a_team(client, team, lead):
+def test_lead_adds_only_active_staff_users_without_a_team(client, team, lead):
     customer = User.objects.create_user("customer@example.com", "secret")
+    former = User.objects.create_user("former@example.com", "secret", is_staff=True, is_active=False)
     busy = make_staff("busy", Team.objects.create(name="Billing"))
     client.force_login(lead)
 
-    save_team(client, team, add=[customer])
-    save_team(client, team, add=[busy])
+    for user in (customer, former, busy):
+        save_team(client, team, add=[user])
 
     assert list(team.memberships.values_list("user", flat=True)) == [lead.pk]
 
