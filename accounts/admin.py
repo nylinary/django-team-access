@@ -22,6 +22,7 @@ class UserAdmin(LoggedAdminMixin, BaseUserAdmin):
     list_filter = ("is_staff", "is_superuser", "is_active", "is_blocked")
     search_fields = ("email", "name")
     ordering = ("email",)
+    show_full_result_count = False  # do not count all users a second time on every page of the list
     # is_blocked changes only through the protected actions below.
     readonly_fields = ("is_blocked", "last_login", "created_at")
     fieldsets = (
