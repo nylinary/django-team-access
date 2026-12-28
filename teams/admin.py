@@ -2,6 +2,7 @@ from django import forms
 from django.contrib import admin
 from django.contrib.auth.admin import GroupAdmin as BaseGroupAdmin
 from django.contrib.auth.models import Group
+from django.forms.formsets import DELETION_FIELD_NAME
 from django.shortcuts import redirect
 
 from accounts.models import User
@@ -25,20 +26,38 @@ class MembershipForm(forms.ModelForm):
             self.fields["user"].queryset = User.objects.filter(pk=self.instance.user_id)
 
 
+class MembershipFormSet(forms.BaseInlineFormSet):
+    can_remove_leads = False
+
+    def add_fields(self, form, index):
+        super().add_fields(form, index)
+        if form.instance.is_lead and not self.can_remove_leads:
+            # No checkbox on the page, and a forged value is ignored because the field is disabled.
+            form.fields[DELETION_FIELD_NAME] = forms.BooleanField(
+                required=False, disabled=True, widget=forms.HiddenInput
+            )
+
+
 class MembershipInline(admin.TabularInline):
     model = Membership
     form = MembershipForm
+    formset = MembershipFormSet
+    fields = ("user", "is_lead")
+    ordering = ("-is_lead", "user__email")
     extra = 0
     verbose_name = "member"
     verbose_name_plural = "members"
 
     def get_queryset(self, request):
-        members = super().get_queryset(request).select_related("user")
-        # A lead does not get other leads here, so the form cannot remove them.
-        return members if request.user.is_superuser else members.filter(is_lead=False)
+        return super().get_queryset(request).select_related("user", "team")
 
-    def get_fields(self, request, obj=None):
-        return ("user", "is_lead") if request.user.is_superuser else ("user",)
+    def get_readonly_fields(self, request, obj=None):
+        return () if request.user.is_superuser else ("is_lead",)
+
+    def get_formset(self, request, obj=None, **kwargs):
+        formset = super().get_formset(request, obj, **kwargs)
+        formset.can_remove_leads = request.user.is_superuser
+        return formset
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         if db_field.name == "user":
@@ -61,19 +80,12 @@ class TeamAdmin(LoggedAdminMixin, admin.ModelAdmin):
     list_display = ("name", "is_active")
     list_filter = ("is_active",)
     search_fields = ("name",)
+    fields = ("name", "description", "is_active", "groups")
     filter_horizontal = ("groups",)
     inlines = (MembershipInline,)
 
-    def get_fields(self, request, obj=None):
-        fields = ("name", "description", "is_active", "groups")
-        return fields if request.user.is_superuser else (*fields, "leads")
-
     def get_readonly_fields(self, request, obj=None):
-        return () if request.user.is_superuser else self.get_fields(request, obj)
-
-    @admin.display(description="leads")
-    def leads(self, team):
-        return ", ".join(team.memberships.filter(is_lead=True).values_list("user__email", flat=True))
+        return () if request.user.is_superuser else self.fields
 
     def changelist_view(self, request, extra_context=None):
         team_id = None if request.user.is_superuser else get_led_team_id(request.user)

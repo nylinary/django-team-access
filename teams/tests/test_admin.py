@@ -90,6 +90,14 @@ def test_superuser_sets_the_lead_mark_but_cannot_swap_the_person(client, team, r
     assert not MembershipEvent.objects.exists()
 
 
+def test_superuser_removes_a_lead(client, team, lead, root):
+    client.force_login(root)
+
+    save_team(client, team, remove=[lead.membership], name="Support", is_active="on")
+
+    assert not team.memberships.exists()
+
+
 def test_lead_signs_in_on_the_login_page(client, team, lead):
     assert client.get("/admin/login/").status_code == 200
 
@@ -122,14 +130,20 @@ def test_lead_adds_only_staff_users_without_a_team(client, team, lead):
     assert list(team.memberships.values_list("user", flat=True)) == [lead.pk]
 
 
-def test_lead_cannot_remove_leads(client, team, lead):
-    second = make_staff("second", team, is_lead=True)
+def test_lead_sees_all_members_but_cannot_remove_leads(client, team, lead):
+    second, anna = make_staff("second", team, is_lead=True), make_staff("anna", team)
     client.force_login(lead)
 
-    save_team(client, team, remove=[second.membership])
-    save_team(client, team, remove=[lead.membership])
+    page = client.get(f"{TEAMS}{team.pk}/change/")
+    rows = page.context["inline_admin_formsets"][0].formset.initial_forms
+    assert [(row.instance.user, "checkbox" in str(row["DELETE"])) for row in rows] == [
+        (lead, False),
+        (second, False),
+        (anna, True),
+    ]
 
-    assert team.memberships.count() == 2
+    save_team(client, team, remove=[lead.membership, second.membership, anna.membership])
+    assert set(team.memberships.values_list("user", flat=True)) == {lead.pk, second.pk}
 
 
 def test_lead_changes_nothing_but_members(client, team, lead):
